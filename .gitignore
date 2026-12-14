@@ -1,0 +1,6 @@
+.DS_Store
+build/
+build_pkg/
+KhmerIME.app/
+*.pkg
+windows/*.exe
