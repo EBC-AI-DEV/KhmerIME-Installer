@@ -29,8 +29,8 @@ final class KeyTranslator: NSObject {
     }
 
     @objc func refresh() {
-        layoutData = Self.layoutData(TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue())
-            ?? Self.layoutData(TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue())
+        layoutData = Self.layoutData(TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue())
+            ?? Self.layoutData(TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue())
     }
 
     private static func layoutData(_ source: TISInputSource?) -> Data? {
@@ -305,6 +305,9 @@ final class IMEController: NSObject, NSApplicationDelegate {
     private var modTapArmed = false
     private var isRecordingShortcut = false
     private var mouseMonitors: [Any] = []
+    private var hotKeyRef: EventHotKeyRef?
+    private var hotKeyHandlerRef: EventHandlerRef?
+    private var lastToggleTime: TimeInterval = 0
 
     private var supportDir: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -347,6 +350,46 @@ final class IMEController: NSObject, NSApplicationDelegate {
         ) {
             mouseMonitors.append(localMouse)
         }
+        if let globalFlags = NSEvent.addGlobalMonitorForEvents(
+            matching: .flagsChanged
+        ) { [weak self] event in
+            guard let self = self, self.tap == nil, !self.isRecordingShortcut else { return }
+            let mods = SwitchShortcut.flags(from: event.modifierFlags)
+            self.processModifierFlagsChanged(mods: mods, keyCode: event.keyCode, isMousePressed: NSEvent.pressedMouseButtons != 0)
+        } {
+            mouseMonitors.append(globalFlags)
+        }
+        if let localFlags = NSEvent.addLocalMonitorForEvents(
+            matching: .flagsChanged,
+            handler: { [weak self] event in
+                if let self = self, self.tap == nil, !self.isRecordingShortcut {
+                    let mods = SwitchShortcut.flags(from: event.modifierFlags)
+                    self.processModifierFlagsChanged(mods: mods, keyCode: event.keyCode, isMousePressed: NSEvent.pressedMouseButtons != 0)
+                }
+                return event
+            }
+        ) {
+            mouseMonitors.append(localFlags)
+        }
+        if let globalKeyDown = NSEvent.addGlobalMonitorForEvents(
+            matching: .keyDown
+        ) { [weak self] _ in
+            guard let self = self, self.tap == nil else { return }
+            self.modTapArmed = false
+        } {
+            mouseMonitors.append(globalKeyDown)
+        }
+        if let localKeyDown = NSEvent.addLocalMonitorForEvents(
+            matching: .keyDown,
+            handler: { [weak self] event in
+                if let self = self, self.tap == nil {
+                    self.modTapArmed = false
+                }
+                return event
+            }
+        ) {
+            mouseMonitors.append(localKeyDown)
+        }
 
         images = [
             loadImage("en", fallbackText: "EN", color: NSColor(calibratedRed: 0.24, green: 0.25, blue: 0.29, alpha: 1)),
@@ -362,13 +405,23 @@ final class IMEController: NSObject, NSApplicationDelegate {
             self, selector: #selector(screensChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
 
-        if let err = loadDict() { showAlert(err, style: .warning) }
+        setupCarbonHotKeyHandler()
+        updateRegisteredHotKey()
         startTap()
         updateIndicators()
+        if let err = loadDict() { showAlert(err, style: .warning) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+        if let ref = hotKeyRef {
+            UnregisterEventHotKey(ref)
+            hotKeyRef = nil
+        }
+        if let handler = hotKeyHandlerRef {
+            RemoveEventHandler(handler)
+            hotKeyHandlerRef = nil
+        }
         for monitor in mouseMonitors { NSEvent.removeMonitor(monitor) }
         mouseMonitors.removeAll()
     }
@@ -383,14 +436,86 @@ final class IMEController: NSObject, NSApplicationDelegate {
     // MARK: Chế độ
 
     func toggle() {
-        isKhmer.toggle()
-        updateIndicators()
+        performToggle()
     }
 
     private func toggleFromTap() {
-        isKhmer.toggle()
         DispatchQueue.main.async { [weak self] in
-            self?.updateIndicators()
+            self?.performToggle()
+        }
+    }
+
+    private func performToggle() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastToggleTime < 0.15 { return }
+        lastToggleTime = now
+
+        isKhmer.toggle()
+        if isKhmer && tap == nil {
+            if AXIsProcessTrusted() {
+                _ = createTap()
+            } else {
+                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(opts)
+            }
+        }
+        updateIndicators()
+    }
+
+    private func setupCarbonHotKeyHandler() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let callback: EventHandlerUPP = { (_, _, _) -> OSStatus in
+            DispatchQueue.main.async { ime.toggle() }
+            return noErr
+        }
+        InstallEventHandler(GetApplicationEventTarget(), callback, 1, &spec, nil, &hotKeyHandlerRef)
+    }
+
+    private func updateRegisteredHotKey() {
+        if let ref = hotKeyRef {
+            UnregisterEventHotKey(ref)
+            hotKeyRef = nil
+        }
+        guard !isRecordingShortcut, !shortcut.isDisabled, let kc = shortcut.keyCode else { return }
+        var carbonMods: UInt32 = 0
+        if shortcut.modifiers.contains(.maskCommand)   { carbonMods |= UInt32(cmdKey) }
+        if shortcut.modifiers.contains(.maskShift)     { carbonMods |= UInt32(shiftKey) }
+        if shortcut.modifiers.contains(.maskAlternate) { carbonMods |= UInt32(optionKey) }
+        if shortcut.modifiers.contains(.maskControl)   { carbonMods |= UInt32(controlKey) }
+        let hkID = EventHotKeyID(signature: OSType(0x4B48494D), id: 1)
+        let status = RegisterEventHotKey(UInt32(kc), carbonMods, hkID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        if status != noErr {
+            hotKeyRef = nil
+        }
+    }
+
+    private func processModifierFlagsChanged(mods: CGEventFlags, keyCode: UInt16, isMousePressed: Bool) {
+        let previous = prevMods
+        prevMods = mods
+        if isMousePressed ||
+           ((keyCode == UInt16(kVK_CapsLock) || keyCode == UInt16(kVK_Function)) && mods == previous) {
+            modTapArmed = false
+            return
+        }
+        guard shortcut.isModifierOnly else {
+            modTapArmed = false
+            return
+        }
+        let target = shortcut.modifiers
+        if mods.isEmpty {
+            if modTapArmed {
+                modTapArmed = false
+                toggleFromTap()
+            }
+        } else if !mods.subtracting(target).isEmpty {
+            modTapArmed = false
+        } else if mods == target {
+            if mods != previous && previous.subtracting(target).isEmpty {
+                modTapArmed = true
+            }
+        } else if modTapArmed {
+            modTapArmed = false
+            toggleFromTap()
         }
     }
 
@@ -529,33 +654,7 @@ final class IMEController: NSObject, NSApplicationDelegate {
         let mods = flags.intersection(SwitchShortcut.relevantFlags)
 
         if type == .flagsChanged {
-            let previous = prevMods
-            prevMods = mods
-            if NSEvent.pressedMouseButtons != 0 ||
-               ((keyCode == UInt16(kVK_CapsLock) || keyCode == UInt16(kVK_Function)) && mods == previous) {
-                modTapArmed = false
-                return pass
-            }
-            guard shortcut.isModifierOnly else {
-                modTapArmed = false
-                return pass
-            }
-            let target = shortcut.modifiers
-            if mods.isEmpty {
-                if modTapArmed {
-                    modTapArmed = false
-                    toggleFromTap()
-                }
-            } else if !mods.subtracting(target).isEmpty {
-                modTapArmed = false
-            } else if mods == target {
-                if mods != previous && previous.subtracting(target).isEmpty {
-                    modTapArmed = true
-                }
-            } else if modTapArmed {
-                modTapArmed = false
-                toggleFromTap()
-            }
+            processModifierFlagsChanged(mods: mods, keyCode: keyCode, isMousePressed: NSEvent.pressedMouseButtons != 0)
             return pass
         }
 
@@ -866,6 +965,7 @@ final class IMEController: NSObject, NSApplicationDelegate {
         shortcut = newShortcut
         defaults.set(newShortcut.serialized, forKey: "switchShortcut")
         modTapArmed = false
+        updateRegisteredHotKey()
         updateIndicators()
     }
 
@@ -890,6 +990,7 @@ final class IMEController: NSObject, NSApplicationDelegate {
         guard !isRecordingShortcut else { return }
         isRecordingShortcut = true
         modTapArmed = false
+        updateRegisteredHotKey()
         activateSelf()
 
         let window = NSWindow(
@@ -1032,6 +1133,7 @@ final class IMEController: NSObject, NSApplicationDelegate {
         window.orderOut(nil)
         isRecordingShortcut = false
         modTapArmed = false
+        updateRegisteredHotKey()
 
         if response == .OK, let captured = captured {
             applyShortcut(captured)

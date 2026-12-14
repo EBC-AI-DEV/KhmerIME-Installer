@@ -8,9 +8,9 @@ Download the latest release from [**Releases (`v1.0.0`)**](https://github.com/EB
 
 | Platform | File | Description | SHA-256 |
 | --- | --- | --- | --- |
-| **macOS** (Apple Silicon & Intel) | [`KhmerIME-Installer.pkg`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME-Installer.pkg) | Universal installer (`arm64` + `x86_64`, macOS 11.0+), installs to `/Applications/KhmerIME.app` | `051b2fe434d6e929b455860b0a94f53653110d7d78bdaf590f9a3403aee943fd` |
-| **Windows 10/11** (Installer) | [`KhmerIME-Setup.exe`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME-Setup.exe) | Installs to `%LOCALAPPDATA%\Programs\KhmerIME`, creates Start Menu & Desktop shortcuts, and registers an Add/Remove Programs uninstaller | `09df4e2bd3e580a2c26d55d090c8c95fcdb87b2486db25416589f137fbb25958` |
-| **Windows 10/11** (Portable) | [`KhmerIME.exe`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME.exe) | Standalone single-file executable using Windows' built-in `.NET Framework 4.x` | `b1eb374bc77479e244fab0df43a9e0ee0f6a134e76a02302daac4b45db6e6f1b` |
+| **macOS** (Apple Silicon & Intel) | [`KhmerIME-Installer.pkg`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME-Installer.pkg) | Universal installer (`arm64` + `x86_64`, macOS 11.0+), installs to `/Applications/KhmerIME.app` | `649c497613cc3b00081770456b41d31c921e0424c23913649c9ff08572bd6ce8` |
+| **Windows 10/11** (Installer) | [`KhmerIME-Setup.exe`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME-Setup.exe) | Installs to `%LOCALAPPDATA%\Programs\KhmerIME`, creates Start Menu & Desktop shortcuts, and registers an Add/Remove Programs uninstaller | `036cf0284234045b7365942bff67b8426e6fcb52422ff0d4da4ed69c5180b035` |
+| **Windows 10/11** (Portable) | [`KhmerIME.exe`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME.exe) | Standalone single-file executable using Windows' built-in `.NET Framework 4.x` | `b30eaf8f19f99f4775a7be94a5f40d3d36b537d51177b334324a12153a43d6a0` |
 
 ## Key Features
 
@@ -28,7 +28,7 @@ Download the latest release from [**Releases (`v1.0.0`)**](https://github.com/EB
 
 1. Download and open [`KhmerIME-Installer.pkg`](https://github.com/EBC-AI-DEV/KhmerIME-Installer/releases/download/v1.0.0/KhmerIME-Installer.pkg).
    - If macOS Gatekeeper blocks the unsigned package, Control-click (right-click) `KhmerIME-Installer.pkg` → **Open**, or allow it under **System Settings → Privacy & Security**.
-2. On first launch, grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility** so `KhmerIME` can translate keyboard input.
+2. On first launch, grant **Accessibility** permission in **System Settings → Privacy & Security → Accessibility** so `KhmerIME` can translate keyboard input. (Reinstalling `KhmerIME-Installer.pkg` automatically resets stale Accessibility permissions from older builds so macOS can re-authorize the updated app cleanly.)
 
 ### Windows 10/11
 
@@ -101,3 +101,7 @@ Requires `mono` and `makensis` (`brew install mono makensis`):
     ├── en.png / kh.png         # EN / KH indicator icons
     └── README.md               # Windows-specific notes
 ```
+
+
+
+asdasdasdasdasdasdasdasdasdasdasd

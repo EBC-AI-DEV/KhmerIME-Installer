@@ -35,6 +35,7 @@ CONSOLE_USER=$(stat -f "%Su" /dev/console 2>/dev/null || true)
 if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
     CONSOLE_UID=$(id -u "$CONSOLE_USER" 2>/dev/null || true)
     if [ -n "$CONSOLE_UID" ]; then
+        launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" tccutil reset Accessibility org.nextocr.KhmerIME 2>/dev/null || true
         launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" open "/Applications/KhmerIME.app" 2>/dev/null || true
     fi
 fi

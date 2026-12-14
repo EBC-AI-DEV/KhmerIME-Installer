@@ -57,7 +57,26 @@ namespace KhmerIME
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_SYSKEYUP = 0x0105;
         public const int WM_MOUSEACTIVATE = 0x0021;
+        public const int WM_HOTKEY = 0x0312;
         public const int MA_NOACTIVATE = 3;
+
+        public const uint MOD_ALT = 0x0001;
+        public const uint MOD_CONTROL = 0x0002;
+        public const uint MOD_SHIFT = 0x0004;
+        public const uint MOD_WIN = 0x0008;
+        public const uint MOD_NOREPEAT = 0x4000;
+
+        public const int VK_OEM_1 = 0xBA;
+        public const int VK_OEM_PLUS = 0xBB;
+        public const int VK_OEM_COMMA = 0xBC;
+        public const int VK_OEM_MINUS = 0xBD;
+        public const int VK_OEM_PERIOD = 0xBE;
+        public const int VK_OEM_2 = 0xBF;
+        public const int VK_OEM_3 = 0xC0;
+        public const int VK_OEM_4 = 0xDB;
+        public const int VK_OEM_5 = 0xDC;
+        public const int VK_OEM_6 = 0xDD;
+        public const int VK_OEM_7 = 0xDE;
 
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_TOPMOST = 0x00000008;
@@ -301,6 +320,39 @@ namespace KhmerIME
 
         [DllImport("user32.dll")]
         public static extern bool DestroyIcon(IntPtr handle);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    }
+
+    internal sealed class HotKeyWindow : NativeWindow, IDisposable
+    {
+        public Action OnHotKey;
+
+        public HotKeyWindow()
+        {
+            CreateHandle(new CreateParams());
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeMethods.WM_HOTKEY && OnHotKey != null)
+            {
+                OnHotKey();
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            if (Handle != IntPtr.Zero)
+            {
+                DestroyHandle();
+            }
+        }
     }
 
     internal static class SimpleJsonDict
@@ -1171,6 +1223,26 @@ namespace KhmerIME
         private bool _isRecordingShortcut;
         private ShortcutRecorderForm _recorderForm;
         private bool _suppressTaskbarToggle;
+        private HotKeyWindow _hotKeyWindow;
+        private int _lastToggleTick;
+        private bool _hasToggled;
+
+        private bool _lCtrl;
+        private bool _rCtrl;
+        private bool _lShift;
+        private bool _rShift;
+        private bool _lAlt;
+        private bool _rAlt;
+        private bool _lWin;
+        private bool _rWin;
+        private int _lCtrlTick;
+        private int _rCtrlTick;
+        private int _lShiftTick;
+        private int _rShiftTick;
+        private int _lAltTick;
+        private int _rAltTick;
+        private int _lWinTick;
+        private int _rWinTick;
 
         private bool _showFloating = true;
         private bool _showTaskbar = true;
@@ -1230,14 +1302,17 @@ namespace KhmerIME
                 ShowFloatingWindow();
             }
 
+            InstallHook();
+            _hotKeyWindow = new HotKeyWindow();
+            _hotKeyWindow.OnHotKey = delegate { Toggle(); };
+            UpdateRegisteredHotKey();
+            UpdateIndicators();
+
             string err = LoadDict();
             if (err != null)
             {
                 MessageBox.Show(err, "Khmer IME", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-
-            InstallHook();
-            UpdateIndicators();
         }
 
         private void ShowContextMenu(Point screenPoint)
@@ -1364,7 +1439,33 @@ namespace KhmerIME
             _shortcut = next;
             _modTapArmed = false;
             SaveSettings();
+            UpdateRegisteredHotKey();
             UpdateIndicators();
+        }
+
+        private void UpdateRegisteredHotKey()
+        {
+            if (_hotKeyWindow == null || _hotKeyWindow.Handle == IntPtr.Zero)
+            {
+                return;
+            }
+            NativeMethods.UnregisterHotKey(_hotKeyWindow.Handle, 1);
+
+            if (_isRecordingShortcut || _shortcut.IsDisabled || _shortcut.IsModifierOnly || _shortcut.KeyCode <= 0)
+            {
+                return;
+            }
+
+            uint fsMods = 0;
+            if ((_shortcut.Modifiers & SwitchShortcut.ModCtrl) != 0) fsMods |= NativeMethods.MOD_CONTROL;
+            if ((_shortcut.Modifiers & SwitchShortcut.ModAlt) != 0) fsMods |= NativeMethods.MOD_ALT;
+            if ((_shortcut.Modifiers & SwitchShortcut.ModShift) != 0) fsMods |= NativeMethods.MOD_SHIFT;
+            if ((_shortcut.Modifiers & SwitchShortcut.ModWin) != 0) fsMods |= NativeMethods.MOD_WIN;
+
+            if (!NativeMethods.RegisterHotKey(_hotKeyWindow.Handle, 1, fsMods | NativeMethods.MOD_NOREPEAT, (uint)_shortcut.KeyCode))
+            {
+                NativeMethods.RegisterHotKey(_hotKeyWindow.Handle, 1, fsMods, (uint)_shortcut.KeyCode);
+            }
         }
 
         private void RecordCustomShortcut()
@@ -1376,6 +1477,7 @@ namespace KhmerIME
             _suppressTaskbarToggle = true;
             _isRecordingShortcut = true;
             _modTapArmed = false;
+            UpdateRegisteredHotKey();
 
             using (ShortcutRecorderForm dlg = new ShortcutRecorderForm(_shortcut))
             {
@@ -1385,6 +1487,7 @@ namespace KhmerIME
                 _isRecordingShortcut = false;
                 _modTapArmed = false;
                 _suppressTaskbarToggle = false;
+                UpdateRegisteredHotKey();
 
                 if (res == DialogResult.OK)
                 {
@@ -1395,14 +1498,34 @@ namespace KhmerIME
             ReturnFocus();
         }
 
+        private bool ShouldDebounceToggle()
+        {
+            int now = Environment.TickCount;
+            if (_hasToggled && unchecked(now - _lastToggleTick) >= 0 && unchecked(now - _lastToggleTick) < 150)
+            {
+                return true;
+            }
+            _lastToggleTick = now;
+            _hasToggled = true;
+            return false;
+        }
+
         private void Toggle()
         {
+            if (ShouldDebounceToggle())
+            {
+                return;
+            }
             _isKhmer = !_isKhmer;
             UpdateIndicators();
         }
 
         private void PostToggle()
         {
+            if (ShouldDebounceToggle())
+            {
+                return;
+            }
             _isKhmer = !_isKhmer;
             Control marshal = (_floatingForm != null && _floatingForm.IsHandleCreated)
                 ? (Control)_floatingForm
@@ -1910,11 +2033,11 @@ namespace KhmerIME
         private void InstallHook()
         {
             _hookProc = new NativeMethods.LowLevelKeyboardProc(HookCallback);
-            using (Process curProcess = Process.GetCurrentProcess())
-            using (ProcessModule curModule = curProcess.MainModule)
+            IntPtr hMod = NativeMethods.GetModuleHandle(null);
+            _hookHandle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _hookProc, hMod, 0);
+            if (_hookHandle == IntPtr.Zero)
             {
-                IntPtr hMod = curModule != null ? NativeMethods.GetModuleHandle(curModule.ModuleName) : IntPtr.Zero;
-                _hookHandle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _hookProc, hMod, 0);
+                _hookHandle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _hookProc, IntPtr.Zero, 0);
             }
         }
 
@@ -1944,37 +2067,38 @@ namespace KhmerIME
             return (NativeMethods.GetAsyncKeyState(vKey) & 0x8000) != 0;
         }
 
-        private static int GetCurrentModifiers(uint vkCode, bool isDown, bool isUp)
+        private int GetCurrentModifiers(uint vkCode, bool isDown)
         {
-            bool lCtrl = IsDownAsync(NativeMethods.VK_LCONTROL);
-            bool rCtrl = IsDownAsync(NativeMethods.VK_RCONTROL);
-            bool lShift = IsDownAsync(NativeMethods.VK_LSHIFT);
-            bool rShift = IsDownAsync(NativeMethods.VK_RSHIFT);
-            bool lAlt = IsDownAsync(NativeMethods.VK_LMENU);
-            bool rAlt = IsDownAsync(NativeMethods.VK_RMENU);
-            bool lWin = IsDownAsync(NativeMethods.VK_LWIN);
-            bool rWin = IsDownAsync(NativeMethods.VK_RWIN);
+            int now = Environment.TickCount;
+            if (_lCtrl && (int)vkCode != NativeMethods.VK_LCONTROL && (int)vkCode != NativeMethods.VK_CONTROL && unchecked(now - _lCtrlTick) > 500 && !IsDownAsync(NativeMethods.VK_LCONTROL)) _lCtrl = false;
+            if (_rCtrl && (int)vkCode != NativeMethods.VK_RCONTROL && (int)vkCode != NativeMethods.VK_CONTROL && unchecked(now - _rCtrlTick) > 500 && !IsDownAsync(NativeMethods.VK_RCONTROL)) _rCtrl = false;
+            if (_lShift && (int)vkCode != NativeMethods.VK_LSHIFT && (int)vkCode != NativeMethods.VK_SHIFT && unchecked(now - _lShiftTick) > 500 && !IsDownAsync(NativeMethods.VK_LSHIFT)) _lShift = false;
+            if (_rShift && (int)vkCode != NativeMethods.VK_RSHIFT && (int)vkCode != NativeMethods.VK_SHIFT && unchecked(now - _rShiftTick) > 500 && !IsDownAsync(NativeMethods.VK_RSHIFT)) _rShift = false;
+            if (_lAlt && (int)vkCode != NativeMethods.VK_LMENU && (int)vkCode != NativeMethods.VK_MENU && unchecked(now - _lAltTick) > 500 && !IsDownAsync(NativeMethods.VK_LMENU)) _lAlt = false;
+            if (_rAlt && (int)vkCode != NativeMethods.VK_RMENU && (int)vkCode != NativeMethods.VK_MENU && unchecked(now - _rAltTick) > 500 && !IsDownAsync(NativeMethods.VK_RMENU)) _rAlt = false;
+            if (_lWin && (int)vkCode != NativeMethods.VK_LWIN && unchecked(now - _lWinTick) > 500 && !IsDownAsync(NativeMethods.VK_LWIN)) _lWin = false;
+            if (_rWin && (int)vkCode != NativeMethods.VK_RWIN && unchecked(now - _rWinTick) > 500 && !IsDownAsync(NativeMethods.VK_RWIN)) _rWin = false;
 
             switch ((int)vkCode)
             {
-                case NativeMethods.VK_LCONTROL: lCtrl = isDown; break;
-                case NativeMethods.VK_RCONTROL: rCtrl = isDown; break;
-                case NativeMethods.VK_CONTROL:  lCtrl = isDown; rCtrl = isDown; break;
-                case NativeMethods.VK_LSHIFT:   lShift = isDown; break;
-                case NativeMethods.VK_RSHIFT:   rShift = isDown; break;
-                case NativeMethods.VK_SHIFT:    lShift = isDown; rShift = isDown; break;
-                case NativeMethods.VK_LMENU:    lAlt = isDown; break;
-                case NativeMethods.VK_RMENU:    rAlt = isDown; break;
-                case NativeMethods.VK_MENU:     lAlt = isDown; rAlt = isDown; break;
-                case NativeMethods.VK_LWIN:     lWin = isDown; break;
-                case NativeMethods.VK_RWIN:     rWin = isDown; break;
+                case NativeMethods.VK_LCONTROL: _lCtrl = isDown; if (isDown) _lCtrlTick = now; break;
+                case NativeMethods.VK_RCONTROL: _rCtrl = isDown; if (isDown) _rCtrlTick = now; break;
+                case NativeMethods.VK_CONTROL:  _lCtrl = isDown; _rCtrl = isDown; if (isDown) { _lCtrlTick = now; _rCtrlTick = now; } break;
+                case NativeMethods.VK_LSHIFT:   _lShift = isDown; if (isDown) _lShiftTick = now; break;
+                case NativeMethods.VK_RSHIFT:   _rShift = isDown; if (isDown) _rShiftTick = now; break;
+                case NativeMethods.VK_SHIFT:    _lShift = isDown; _rShift = isDown; if (isDown) { _lShiftTick = now; _rShiftTick = now; } break;
+                case NativeMethods.VK_LMENU:    _lAlt = isDown; if (isDown) _lAltTick = now; break;
+                case NativeMethods.VK_RMENU:    _rAlt = isDown; if (isDown) _rAltTick = now; break;
+                case NativeMethods.VK_MENU:     _lAlt = isDown; _rAlt = isDown; if (isDown) { _lAltTick = now; _rAltTick = now; } break;
+                case NativeMethods.VK_LWIN:     _lWin = isDown; if (isDown) _lWinTick = now; break;
+                case NativeMethods.VK_RWIN:     _rWin = isDown; if (isDown) _rWinTick = now; break;
             }
 
             int mods = 0;
-            if (lCtrl || rCtrl) mods |= SwitchShortcut.ModCtrl;
-            if (lAlt || rAlt) mods |= SwitchShortcut.ModAlt;
-            if (lShift || rShift) mods |= SwitchShortcut.ModShift;
-            if (lWin || rWin) mods |= SwitchShortcut.ModWin;
+            if (_lCtrl || _rCtrl) mods |= SwitchShortcut.ModCtrl;
+            if (_lAlt || _rAlt) mods |= SwitchShortcut.ModAlt;
+            if (_lShift || _rShift) mods |= SwitchShortcut.ModShift;
+            if (_lWin || _rWin) mods |= SwitchShortcut.ModWin;
             return mods;
         }
 
@@ -2003,7 +2127,7 @@ namespace KhmerIME
 
             uint vkCode = info.vkCode;
             bool isModKey = IsModifierKey(vkCode);
-            int mods = GetCurrentModifiers(vkCode, isDown, isUp);
+            int mods = GetCurrentModifiers(vkCode, isDown);
 
             if (_isRecordingShortcut && _recorderForm != null && !_recorderForm.IsDisposed)
             {
@@ -2173,9 +2297,45 @@ namespace KhmerIME
             int rc = NativeMethods.ToUnicodeEx(vkCode, scanCode, state, sb, sb.Capacity, flags, hkl);
             if (rc > 0)
             {
-                return sb.ToString(0, rc);
+                string s = sb.ToString(0, rc);
+                if (s.Length == 1 && s[0] >= 0x21 && s[0] <= 0x7E)
+                {
+                    return s;
+                }
             }
-            return null;
+            return FallbackAsciiFromVk(vkCode, shift, caps);
+        }
+
+        private static string FallbackAsciiFromVk(uint vkCode, bool shift, bool caps)
+        {
+            if (vkCode >= 0x41 && vkCode <= 0x5A)
+            {
+                char ch = (char)vkCode;
+                bool upper = shift ^ caps;
+                return (upper ? ch : char.ToLowerInvariant(ch)).ToString();
+            }
+            if (vkCode >= 0x30 && vkCode <= 0x39)
+            {
+                string unshifted = "0123456789";
+                string shifted = ")!@#$%^&*(";
+                int idx = (int)(vkCode - 0x30);
+                return (shift ? shifted[idx] : unshifted[idx]).ToString();
+            }
+            switch ((int)vkCode)
+            {
+                case NativeMethods.VK_OEM_1:      return shift ? ":" : ";";
+                case NativeMethods.VK_OEM_PLUS:   return shift ? "+" : "=";
+                case NativeMethods.VK_OEM_COMMA:  return shift ? "<" : ",";
+                case NativeMethods.VK_OEM_MINUS:  return shift ? "_" : "-";
+                case NativeMethods.VK_OEM_PERIOD: return shift ? ">" : ".";
+                case NativeMethods.VK_OEM_2:      return shift ? "?" : "/";
+                case NativeMethods.VK_OEM_3:      return shift ? "~" : "`";
+                case NativeMethods.VK_OEM_4:      return shift ? "{" : "[";
+                case NativeMethods.VK_OEM_5:      return shift ? "|" : "\\";
+                case NativeMethods.VK_OEM_6:      return shift ? "}" : "]";
+                case NativeMethods.VK_OEM_7:      return shift ? "\"" : "'";
+                default: return null;
+            }
         }
 
         private static void SendUnicode(string text)
@@ -2213,6 +2373,15 @@ namespace KhmerIME
 
         private void ExitApplication()
         {
+            if (_hotKeyWindow != null)
+            {
+                if (_hotKeyWindow.Handle != IntPtr.Zero)
+                {
+                    NativeMethods.UnregisterHotKey(_hotKeyWindow.Handle, 1);
+                }
+                _hotKeyWindow.Dispose();
+                _hotKeyWindow = null;
+            }
             if (_hookHandle != IntPtr.Zero)
             {
                 NativeMethods.UnhookWindowsHookEx(_hookHandle);
