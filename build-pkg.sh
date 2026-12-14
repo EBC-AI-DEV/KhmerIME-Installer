@@ -55,7 +55,7 @@ pkgbuild --root "$WORK/root" \
          --component-plist "$WORK/component.plist" \
          --scripts "$WORK/scripts" \
          --identifier org.nextocr.KhmerIME.pkg \
-         --version 1.0 \
+         --version 1.0.1 \
          --install-location / \
          "$WORK/KhmerIME-component.pkg"
 
@@ -119,7 +119,7 @@ cat > "$WORK/distribution.xml" <<'EOF'
     <choice id="org.nextocr.KhmerIME.pkg" visible="false">
         <pkg-ref id="org.nextocr.KhmerIME.pkg"/>
     </choice>
-    <pkg-ref id="org.nextocr.KhmerIME.pkg" version="1.0" onConclusion="none">KhmerIME-component.pkg</pkg-ref>
+    <pkg-ref id="org.nextocr.KhmerIME.pkg" version="1.0.1" onConclusion="none">KhmerIME-component.pkg</pkg-ref>
 </installer-gui-script>
 EOF
 

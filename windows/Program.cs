@@ -13,6 +13,11 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: AssemblyTitle("Khmer IME")]
+[assembly: AssemblyProduct("Khmer IME")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
+
 namespace KhmerIME
 {
     internal static class Program

@@ -40,7 +40,7 @@ Section "Install"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerIME" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerIME" "DisplayIcon" "$INSTDIR\app.ico"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerIME" "Publisher" "NextOCR"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerIME" "DisplayVersion" "1.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerIME" "DisplayVersion" "1.0.1"
 SectionEnd
 
 Section "Uninstall"
